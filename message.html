@@ -131,7 +131,7 @@
 
     <script>
         // 已為你填入專屬的 Firebase 資料庫網址
-        const FIREBASE_URL = "https://firebaseio.com";
+        const FIREBASE_URL = "https://ocean-bubble-fc673-default-rtdb.firebaseio.com/bubbles.json";
 
         const msgInput = document.getElementById('msgInput');
         const colorBtns = document.querySelectorAll('.color-btn');
@@ -182,7 +182,9 @@
                 }
             } catch (error) {
                 status.style.color = '#e11d48';
-                status.innerText = '傳送失敗，請檢查網路或資料庫權限';
+                // 直接顯示真實的系統錯誤訊息
+                status.innerText = '錯誤原因：' + error.message;
+                console.error(error);
             } finally {
                 sendBtn.disabled = false;
                 setTimeout(() => { status.innerText = ''; }, 3000);
