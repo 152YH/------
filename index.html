@@ -5,13 +5,30 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>海洋泡泡互動牆</title>
     <link rel="stylesheet" href="theme.css">
+    <style>
+        .bubble {
+            transition: width 0.5s cubic-bezier(0.34, 1.56, 0.64, 1),
+                        height 0.5s cubic-bezier(0.34, 1.56, 0.64, 1),
+                        font-size 0.5s ease,
+                        box-shadow 0.5s ease,
+                        opacity 0.4s ease !important;
+        }
+
+        /* 泡泡破掉消失的瞬間特效 */
+        .bubble.popping {
+            animation: none !important;
+            transform: scale(1.45) !important;
+            opacity: 0 !important;
+            transition: transform 0.35s ease-out, opacity 0.35s ease-out !important;
+        }
+    </style>
 </head>
 <body>
 
     <div id="bubble-container"></div>
 
     <!-- 右下角 QR Code 區域 -->
-    <div class="qr-box">
+    <div class="qr-box" id="qrBox">
         <img src="image/image.png" alt="掃描留言QR Code">
         <div class="qr-text">掃描發送海洋泡泡</div>
         <a href="message.html" target="_blank" class="test-link">點此開啟留言板(如果無法掃描)</a>
@@ -19,13 +36,16 @@
     </div>
 
     <script>
-        // 已為你填入專屬的 Firebase 資料庫網址
+        // 1. 已填入你專屬的 Firebase 資料庫網址
         const FIREBASE_URL = "https://ocean-bubble-fc673-default-rtdb.firebaseio.com/bubbles.json";
+        // 未重複泡泡存活時間：90,000 毫秒 = 1 分半
+        const SINGLE_BUBBLE_LIFETIME = 90000;
 
         const container = document.getElementById('bubble-container');
         const bubbleMap = new Map();
         const processedIds = new Set();
 
+        // 2. 計算每顆泡泡的大小與目標高度（重複越多次 -> 越大、浮在越上面）
         function renderRanks() {
             if (bubbleMap.size === 0) return;
 
@@ -33,17 +53,19 @@
             const maxCount = sorted[0].count;
             const total = sorted.length;
 
-            const topMin = 15;
-            const bottomMax = window.innerHeight - 180;
+            const topMin = 20;
+            const bottomMax = window.innerHeight - 160;
             const availableHeight = Math.max(250, bottomMax - topMin);
 
             sorted.forEach((b, index) => {
-                const baseSize = Math.min(95, Math.max(65, b.text.length * 8 + 48));
-                const size = Math.min(250, baseSize + (b.count - 1) * 28);
+                const baseSize = Math.min(95, Math.max(68, b.text.length * 8 + 48));
+                const size = Math.min(240, baseSize + (b.count - 1) * 26);
 
+                b.size = size;
+                b.radius = size / 2;
                 b.el.style.width = size + 'px';
                 b.el.style.height = size + 'px';
-                b.el.style.fontSize = Math.max(16, size * 0.28) + 'px';
+                b.el.style.fontSize = Math.max(16, size * 0.27) + 'px';
                 b.el.style.zIndex = 10 + b.count;
 
                 if (b.count === maxCount && b.count > 1) {
@@ -60,27 +82,137 @@
                 }
 
                 const ratio = total === 1 ? 0 : index / (total - 1);
-                const targetTop = topMin + ratio * (availableHeight - size * 0.5);
-                b.el.style.top = Math.max(10, Math.min(window.innerHeight - size - 15, targetTop)) + 'px';
-
-                const maxLeft = window.innerWidth - size - 20;
-                const leftPos = Math.max(15, Math.min(maxLeft, b.xPercent * (window.innerWidth - 140)));
-                b.el.style.left = leftPos + 'px';
+                b.targetY = topMin + ratio * (availableHeight - size * 0.5);
             });
         }
 
-        function addBubble(text, color) {
+        // 3. 物理引擎動畫迴圈：處理上浮引力 + 泡泡互相碰撞彈開
+        function updatePhysics() {
+            const bubbles = Array.from(bubbleMap.values());
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+            const qrRect = document.getElementById('qrBox').getBoundingClientRect();
+
+            bubbles.forEach(b => {
+                const dy = b.targetY - b.y;
+                b.vy += dy * 0.0025;
+                b.vx *= 0.88;
+                b.vy *= 0.88;
+                b.x += b.vx;
+                b.y += b.vy;
+            });
+
+            for (let iter = 0; iter < 3; iter++) {
+                for (let i = 0; i < bubbles.length; i++) {
+                    for (let j = i + 1; j < bubbles.length; j++) {
+                        const b1 = bubbles[i];
+                        const b2 = bubbles[j];
+
+                        const c1x = b1.x + b1.radius;
+                        const c1y = b1.y + b1.radius;
+                        const c2x = b2.x + b2.radius;
+                        const c2y = b2.y + b2.radius;
+
+                        const dx = c2x - c1x;
+                        const dy = c2y - c1y;
+                        const dist = Math.hypot(dx, dy);
+                        const minDist = b1.radius + b2.radius + 10;
+
+                        if (dist < minDist) {
+                            const angle = dist === 0 ? Math.random() * Math.PI * 2 : Math.atan2(dy, dx);
+                            const overlap = minDist - dist;
+                            const totalMass = b1.radius + b2.radius;
+                            const ratio1 = b2.radius / totalMass;
+                            const ratio2 = b1.radius / totalMass;
+
+                            const pushX = Math.cos(angle) * overlap * 0.35;
+                            const pushY = Math.sin(angle) * overlap * 0.35;
+
+                            b1.x -= pushX * ratio1;
+                            b1.y -= pushY * ratio1;
+                            b2.x += pushX * ratio2;
+                            b2.y += pushY * ratio2;
+
+                            b1.vx -= Math.cos(angle) * 0.4 * ratio1;
+                            b1.vy -= Math.sin(angle) * 0.4 * ratio1;
+                            b2.vx += Math.cos(angle) * 0.4 * ratio2;
+                            b2.vy += Math.sin(angle) * 0.4 * ratio2;
+                        }
+                    }
+                }
+
+                bubbles.forEach(b => {
+                    const pad = 12;
+                    if (b.x < pad) { b.x = pad; b.vx *= -0.5; }
+                    if (b.x + b.size > width - pad) { b.x = width - b.size - pad; b.vx *= -0.5; }
+                    if (b.y < pad) { b.y = pad; b.vy *= -0.5; }
+                    if (b.y + b.size > height - pad) { b.y = height - b.size - pad; b.vy *= -0.5; }
+
+                    const bRight = b.x + b.size;
+                    const bBottom = b.y + b.size;
+                    if (bRight > qrRect.left - 10 && bBottom > qrRect.top - 10) {
+                        const overlapLeft = bRight - (qrRect.left - 10);
+                        const overlapTop = bBottom - (qrRect.top - 10);
+                        if (overlapLeft < overlapTop) {
+                            b.x -= overlapLeft * 0.5;
+                            b.vx -= 0.5;
+                        } else {
+                            b.y -= overlapTop * 0.5;
+                            b.vy -= 0.5;
+                        }
+                    }
+                });
+            }
+
+            bubbles.forEach(b => {
+                b.el.style.left = b.x + 'px';
+                b.el.style.top = b.y + 'px';
+            });
+
+            requestAnimationFrame(updatePhysics);
+        }
+
+        requestAnimationFrame(updatePhysics);
+
+        // 4. 執行泡泡破掉消失的動畫並移除
+        function popAndRemoveBubble(cleanText) {
+            const b = bubbleMap.get(cleanText);
+            if (!b || b.count > 1) return;
+
+            b.el.classList.add('popping');
+            setTimeout(() => {
+                if (b.el.parentNode) {
+                    b.el.parentNode.removeChild(b.el);
+                }
+                bubbleMap.delete(cleanText);
+                renderRanks();
+            }, 350);
+        }
+
+        // 5. 新增或累加泡泡
+        function addBubble(text, color, createdTime = Date.now()) {
             const cleanText = text.trim();
             if (!cleanText) return;
 
             if (bubbleMap.has(cleanText)) {
                 const existing = bubbleMap.get(cleanText);
                 existing.count += 1;
+
+                // 只要重複出現（次數 > 1），立刻取消破掉倒數計時，永久保留
+                if (existing.popTimer) {
+                    clearTimeout(existing.popTimer);
+                    existing.popTimer = null;
+                }
+
                 if (color) {
                     existing.color = color;
                     existing.el.style.color = color;
                 }
+                existing.vy -= 3;
             } else {
+                const elapsed = Date.now() - createdTime;
+                const remainingTime = SINGLE_BUBBLE_LIFETIME - elapsed;
+
                 const el = document.createElement('div');
                 el.className = 'bubble';
 
@@ -94,12 +226,20 @@
                 el.appendChild(countEl);
                 el.style.color = color || '#2f7b96';
 
-                const xPercent = Math.random();
-                el.style.left = (xPercent * (window.innerWidth - 140)) + 'px';
-                el.style.top = (window.innerHeight + 80) + 'px';
+                const startSize = 70;
+                const startX = Math.random() * (window.innerWidth - 250) + 40;
+                const startY = window.innerHeight - 60;
+
+                el.style.left = startX + 'px';
+                el.style.top = startY + 'px';
                 el.style.animationDelay = (Math.random() * 2) + 's';
 
                 container.appendChild(el);
+
+                // 設定 90 秒（一分半）後破掉的計時器
+                const popTimer = setTimeout(() => {
+                    popAndRemoveBubble(cleanText);
+                }, Math.max(3000, remainingTime));
 
                 bubbleMap.set(cleanText, {
                     text: cleanText,
@@ -107,39 +247,45 @@
                     color: color || '#2f7b96',
                     el: el,
                     countEl: countEl,
-                    xPercent: xPercent
+                    x: startX,
+                    y: startY,
+                    vx: (Math.random() - 0.5) * 4,
+                    vy: -6,
+                    targetY: 100,
+                    size: startSize,
+                    radius: startSize / 2,
+                    popTimer: popTimer
                 });
             }
 
-            setTimeout(renderRanks, 50);
+            renderRanks();
         }
 
-        // 每 1.5 秒自動抓取手機傳上來的新留言
+        // 6. 每 1.5 秒自動抓取手機傳上來的新留言（補回遺漏的函式宣告）
         async function syncFromCloud() {
             try {
                 const res = await fetch(FIREBASE_URL);
                 const data = await res.json();
                 if (!data) return;
-
                 Object.entries(data).forEach(([id, item]) => {
                     if (!processedIds.has(id)) {
                         processedIds.add(id);
-                        addBubble(item.text, item.color);
+                        addBubble(item.text, item.color, item.time || Date.now());
                     }
                 });
             } catch (err) {
                 console.warn("讀取雲端留言中...", err);
             }
         }
-
         setInterval(syncFromCloud, 1500);
         syncFromCloud();
-
         window.addEventListener('resize', renderRanks);
-
         async function clearAllBubbles() {
             if (confirm('確定要清空雲端與螢幕上的所有泡泡嗎？')) {
                 await fetch(FIREBASE_URL, { method: 'DELETE' });
+                bubbleMap.forEach(b => {
+                    if (b.popTimer) clearTimeout(b.popTimer);
+                });
                 container.innerHTML = '';
                 bubbleMap.clear();
                 processedIds.clear();
