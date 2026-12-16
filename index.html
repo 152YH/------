@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>海洋泡泡互動牆</title>
+    <!-- 套用你的 theme.css -->
+    <link rel="stylesheet" href="theme.css">
+</head>
+<body>
+
+    <div id="bubble-container"></div>
+
+    <!-- 右下角 QR Code 區域 -->
+    <div class="qr-box">
+        <img src="image/qrcode_chrome.png" alt="掃描留言QR Code">
+        <div class="qr-text">掃描發送海洋泡泡</div>
+        <a href="message.html" target="_blank" class="test-link">點此開啟留言板(如果無法掃描)</a>
+        <button class="reset-btn" onclick="clearAllBubbles()">清空所有泡泡</button>
+    </div>
+
+    <script>
+        const container = document.getElementById('bubble-container');
+        const bubbleMap = new Map();
+        const STORAGE_KEY = 'ocean_bubbles_css_v1';
+
+        // 1. 儲存到瀏覽器，確保重新整理泡泡也永久留在螢幕上
+        function saveBubbles() {
+            const list = [];
+            bubbleMap.forEach(b => {
+                list.push({
+                    text: b.text,
+                    count: b.count,
+                    color: b.color,
+                    xPercent: b.xPercent
+                });
+            });
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        }
+
+        // 2. 計算每顆泡泡的大小與高度（重複最多次 -> 越大、浮在越上面）
+        function renderRanks() {
+            if (bubbleMap.size === 0) return;
+
+            // 依照重複次數「由大到小」排序
+            const sorted = Array.from(bubbleMap.values()).sort((a, b) => b.count - a.count);
+            const maxCount = sorted[0].count;
+            const total = sorted.length;
+
+            // 畫面上下安全範圍
+            const topMin = 15;
+            const bottomMax = window.innerHeight - 180;
+            const availableHeight = Math.max(250, bottomMax - topMin);
+
+            sorted.forEach((b, index) => {
+                // 【大小】：基礎 65px，每次重複增加 28px，最大 250px
+                const baseSize = Math.min(95, Math.max(65, b.text.length * 8 + 48));
+                const size = Math.min(250, baseSize + (b.count - 1) * 28);
+
+                b.el.style.width = size + 'px';
+                b.el.style.height = size + 'px';
+                b.el.style.fontSize = Math.max(16, size * 0.28) + 'px';
+                b.el.style.zIndex = 10 + b.count;
+
+                // 第一名發光樣式
+                if (b.count === maxCount && b.count > 1) {
+                    b.el.classList.add('rank-first');
+                } else {
+                    b.el.classList.remove('rank-first');
+                }
+
+                // 顯示重複次數
+                if (b.count > 1) {
+                    b.countEl.innerText = `×${b.count}`;
+                    b.countEl.style.display = 'block';
+                } else {
+                    b.countEl.style.display = 'none';
+                }
+
+                // 【高度】：排名第 0 位（次數最多）在最頂端，其餘依序往下排列
+                const ratio = total === 1 ? 0 : index / (total - 1);
+                const targetTop = topMin + ratio * (availableHeight - size * 0.5);
+                b.el.style.top = Math.max(10, Math.min(window.innerHeight - size - 15, targetTop)) + 'px';
+
+                // 【水平位置】：確保放大後不會超出右邊界
+                const maxLeft = window.innerWidth - size - 20;
+                const leftPos = Math.max(15, Math.min(maxLeft, b.xPercent * (window.innerWidth - 140)));
+                b.el.style.left = leftPos + 'px';
+            });
+        }
+
+        // 3. 新增或累加泡泡
+        function addBubble(text, color, count = 1, savedXPercent = null, skipSave = false) {
+            const cleanText = text.trim();
+            if (!cleanText) return;
+
+            if (bubbleMap.has(cleanText)) {
+                const existing = bubbleMap.get(cleanText);
+                existing.count += count;
+                if (color) {
+                    existing.color = color;
+                    existing.el.style.color = color;
+                }
+            } else {
+                const el = document.createElement('div');
+                el.className = 'bubble';
+
+                const textSpan = document.createElement('span');
+                textSpan.innerText = cleanText;
+
+                const countEl = document.createElement('div');
+                countEl.className = 'bubble-count';
+
+                el.appendChild(textSpan);
+                el.appendChild(countEl);
+                el.style.color = color || '#2f7b96';
+
+                const xPercent = savedXPercent !== null ? savedXPercent : Math.random();
+                el.style.left = (xPercent * (window.innerWidth - 140)) + 'px';
+                el.style.top = (window.innerHeight + 80) + 'px';
+                el.style.animationDelay = (Math.random() * 2) + 's';
+
+                container.appendChild(el);
+
+                bubbleMap.set(cleanText, {
+                    text: cleanText,
+                    count: count,
+                    color: color || '#2f7b96',
+                    el: el,
+                    countEl: countEl,
+                    xPercent: xPercent
+                });
+            }
+
+            setTimeout(renderRanks, 50);
+            if (!skipSave) saveBubbles();
+        }
+
+        // 4. 初始化畫面：載入歷史紀錄或預設範例
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved && JSON.parse(saved).length > 0) {
+            JSON.parse(saved).forEach(item => {
+                addBubble(item.text, item.color, item.count, item.xPercent, true);
+            });
+        } else {
+            const initBubbles = [
+                { text: "文字", color: "#2f7b96", count: 5, x: 0.68 },
+                { text: "文字範例", color: "#2f7b96", count: 3, x: 0.45 },
+                { text: "海洋之聲", color: "#1d4e89", count: 2, x: 0.22 },
+                { text: "自由漂浮", color: "#0077b6", count: 1, x: 0.35 },
+                { text: "深海泡泡", color: "#008080", count: 1, x: 0.18 }
+            ];
+            initBubbles.forEach(b => addBubble(b.text, b.color, b.count, b.x, true));
+            saveBubbles();
+        }
+
+        // 5. 接收 message.html 傳來的新留言
+        window.addEventListener('storage', (e) => {
+            if (e.key === 'new_ocean_bubble' && e.newValue) {
+                const data = JSON.parse(e.newValue);
+                addBubble(data.text, data.color, 1);
+            }
+        });
+
+        window.addEventListener('resize', renderRanks);
+
+        function clearAllBubbles() {
+            if (confirm('確定要清空所有泡泡嗎？')) {
+                localStorage.removeItem(STORAGE_KEY);
+                container.innerHTML = '';
+                bubbleMap.clear();
+            }
+        }
+    </script>
+</body>
+</html>
