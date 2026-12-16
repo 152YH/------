@@ -2,17 +2,18 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>發送海洋泡泡</title>
     <style>
         * {
             box-sizing: border-box;
             margin: 0;
             padding: 0;
+            -webkit-tap-highlight-color: transparent;
         }
 
         body {
-            min-height: 100vh;
+            min-height: 100dvh;
             background: linear-gradient(180deg, #7be6f7 0%, #378da6 100%);
             font-family: "Microsoft JhengHei", "PingFang TC", sans-serif;
             display: flex;
@@ -22,10 +23,10 @@
         }
 
         .card {
-            background: rgba(255, 255, 255, 0.92);
+            background: rgba(255, 255, 255, 0.94);
             width: 100%;
-            max-width: 380px;
-            padding: 28px 24px;
+            max-width: 400px;
+            padding: 28px 22px;
             border-radius: 24px;
             box-shadow: 0 12px 30px rgba(0, 60, 80, 0.25);
             text-align: center;
@@ -33,11 +34,10 @@
 
         h2 {
             color: #164e63;
-            margin-bottom: 20px;
+            margin-bottom: 18px;
             font-size: 22px;
         }
 
-        /* 留言方框 */
         textarea {
             width: 100%;
             height: 110px;
@@ -49,7 +49,6 @@
             resize: none;
             outline: none;
             background: #f0f9ff;
-            transition: border-color 0.2s;
         }
 
         textarea:focus {
@@ -61,23 +60,22 @@
             font-size: 14px;
             font-weight: bold;
             color: #1e607a;
-            margin: 18px 0 10px;
+            margin: 18px 0 12px;
         }
 
-        /* 海洋色系選擇區 */
         .color-options {
             display: flex;
             justify-content: space-around;
-            margin-bottom: 24px;
+            margin-bottom: 26px;
         }
 
         .color-btn {
-            width: 44px;
-            height: 44px;
+            width: 48px;
+            height: 48px;
             border-radius: 50%;
             border: 3px solid transparent;
             cursor: pointer;
-            transition: transform 0.2s, border-color 0.2s;
+            transition: transform 0.2s;
             box-shadow: 0 3px 8px rgba(0,0,0,0.15);
         }
 
@@ -87,10 +85,9 @@
             outline: 3px solid #164e63;
         }
 
-        /* 發送鍵 */
         .send-btn {
             width: 100%;
-            padding: 14px;
+            padding: 15px;
             border: none;
             border-radius: 50px;
             background: linear-gradient(135deg, #0284c7, #0369a1);
@@ -99,19 +96,18 @@
             font-weight: bold;
             cursor: pointer;
             box-shadow: 0 6px 15px rgba(2, 132, 199, 0.4);
-            transition: transform 0.15s, opacity 0.2s;
         }
 
-        .send-btn:active {
-            transform: scale(0.96);
+        .send-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
         }
 
         #status {
-            margin-top: 12px;
-            font-size: 14px;
-            color: #0d9488;
+            margin-top: 14px;
+            font-size: 15px;
             font-weight: bold;
-            height: 20px;
+            min-height: 22px;
         }
     </style>
 </head>
@@ -119,34 +115,32 @@
 
     <div class="card">
         <h2>寫下你的海洋留言</h2>
-        
-        <!-- 留言方框 -->
         <textarea id="msgInput" maxlength="15" placeholder="輸入文字 (最多15字)..."></textarea>
 
-        <!-- 4種海洋色系選擇 -->
         <div class="label">選擇文字顏色（海洋色系）：</div>
         <div class="color-options">
-            <button class="color-btn active" style="background: #1d4e89;" data-color="#1d4e89" title="深海藍"></button>
-            <button class="color-btn" style="background: #0077b6;" data-color="#0077b6" title="湛藍"></button>
-            <button class="color-btn" style="background: #0096c7;" data-color="#0096c7" title="晴空藍"></button>
-            <button class="color-btn" style="background: #008080;" data-color="#008080" title="珊瑚綠"></button>
+            <button class="color-btn active" style="background: #1d4e89;" data-color="#1d4e89"></button>
+            <button class="color-btn" style="background: #0077b6;" data-color="#0077b6"></button>
+            <button class="color-btn" style="background: #0096c7;" data-color="#0096c7"></button>
+            <button class="color-btn" style="background: #008080;" data-color="#008080"></button>
         </div>
 
-        <!-- 發送鍵 -->
         <button class="send-btn" id="sendBtn">發送泡泡</button>
         <div id="status"></div>
     </div>
 
     <script>
+        // 已為你填入專屬的 Firebase 資料庫網址
+        const FIREBASE_URL = "https://firebaseio.com";
+
         const msgInput = document.getElementById('msgInput');
         const colorBtns = document.querySelectorAll('.color-btn');
         const sendBtn = document.getElementById('sendBtn');
         const status = document.getElementById('status');
 
-        let selectedColor = '#1d4e89'; // 預設深海藍
+        let selectedColor = '#1d4e89';
         msgInput.style.color = selectedColor;
 
-        // 切換文字顏色，並即時預覽在輸入框中
         colorBtns.forEach(btn => {
             btn.addEventListener('click', () => {
                 colorBtns.forEach(b => b.classList.remove('active'));
@@ -156,8 +150,7 @@
             });
         });
 
-        // 點擊發送鍵
-        sendBtn.addEventListener('click', () => {
+        sendBtn.addEventListener('click', async () => {
             const text = msgInput.value.trim();
             if (!text) {
                 status.style.color = '#e11d48';
@@ -165,19 +158,35 @@
                 return;
             }
 
-            // 透過 localStorage 傳送資料給主畫面（包含時間戳記確保每次都能觸發）
-            const payload = {
-                text: text,
-                color: selectedColor,
-                time: Date.now()
-            };
-            localStorage.setItem('new_ocean_bubble', JSON.stringify(payload));
+            sendBtn.disabled = true;
+            status.style.color = '#0284c7';
+            status.innerText = '傳送中...';
 
-            // 清空並顯示成功提示
-            msgInput.value = '';
-            status.style.color = '#0d9488';
-            status.innerText = '泡泡已成功浮上水面！';
-            setTimeout(() => { status.innerText = ''; }, 2500);
+            try {
+                const response = await fetch(FIREBASE_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        text: text,
+                        color: selectedColor,
+                        time: Date.now()
+                    })
+                });
+
+                if (response.ok) {
+                    msgInput.value = '';
+                    status.style.color = '#0d9488';
+                    status.innerText = '泡泡已成功浮上大螢幕！';
+                } else {
+                    throw new Error('傳送失敗');
+                }
+            } catch (error) {
+                status.style.color = '#e11d48';
+                status.innerText = '傳送失敗，請檢查網路或資料庫權限';
+            } finally {
+                sendBtn.disabled = false;
+                setTimeout(() => { status.innerText = ''; }, 3000);
+            }
         });
     </script>
 </body>
